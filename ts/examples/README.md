@@ -74,6 +74,16 @@ also submits it.
 bun examples/06-flight-market-order.ts <BUILDER_AUTHORITY> <TRADER_AUTHORITY> <SYMBOL> <bid|ask> <NUM_BASE_LOTS> [PRICE_LIMIT_TICKS]
 ```
 
+### 07-kit-quickstart.ts
+
+Composes Phoenix surfaces onto a bare `@solana/kit` `createClient()` chain
+using `phoenixProgram`, `phoenixApi`, `phoenixFlight`, and `phoenixStores`.
+Does not send transactions — inspects typed surfaces and derives a Flight PDA.
+
+```bash
+bun examples/07-kit-quickstart.ts
+```
+
 ## Larger Demos
 
 ### phoenix-client-example.ts

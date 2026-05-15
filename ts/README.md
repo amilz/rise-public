@@ -13,7 +13,21 @@ It gives you:
 - built-in WebSocket adapters plus typed custom subscription registration
 - low-level transport helpers for custom HTTP endpoints
 
-## Main Entry Points
+## Two flavors: classic and kit-plugin
+
+`rise` ships two API surfaces from the same source of truth (`src/`):
+
+| Flavor | Import | Shape |
+|---|---|---|
+| **Classic** | `@ellipsis-labs/rise` | `createPhoenixClient({...})` returns a self-contained client with `client.api`, `client.streams`, etc. |
+| **Kit-plugin** | `@ellipsis-labs/rise/kit` | `createClient().use(phoenixProgram()).use(phoenixApi())...` — composes with any `@solana/kit-plugin-*`. |
+
+Pick classic if you want the all-in-one client. Pick kit-plugin if you're
+already using `@solana/kit` chains (RPC, signer, instruction-plan) and want
+Phoenix to drop into the same `.use(...)` composition. Both wrap the same
+internals — no behavioral divergence.
+
+### Classic
 
 ```ts
 import {
@@ -40,6 +54,68 @@ The most common constructor is `createPhoenixClient(...)`, which returns:
 Pass `pdaCache: false` to `createPhoenixClient(...)` if you need to disable PDA
 memoization on `client.pda`, or `pdaCache: { maxEntries: 1024 }` if you want to
 spell out the default bounded LRU cache for long-running processes.
+
+### Kit-plugin
+
+`@ellipsis-labs/rise/kit` ships plugins only — no opinionated client
+constructor. Compose your own chain with `@solana/kit` and the kit RPC /
+signer plugins:
+
+```ts
+import { createClient, lamports } from "@solana/kit";
+import { solanaLocalRpc, solanaRpc } from "@solana/kit-plugin-rpc";
+import { airdropPayer, payer } from "@solana/kit-plugin-signer";
+import {
+  phoenixApi,
+  phoenixProgram,
+} from "@ellipsis-labs/rise/kit";
+
+// Mainnet
+const client = createClient()
+  .use(payer(mySigner))
+  .use(solanaRpc({ rpcUrl: "https://api.mainnet-beta.solana.com" }))
+  .use(phoenixProgram())
+  .use(phoenixApi());
+
+// Codama-style fluent send — build then dispatch inline:
+const result = await client.program.ixs
+  .buildRegisterTraderIx({ payer: mySigner.address, /* ... */ })
+  .sendTransaction();
+
+// client.program.ixs.buildXxxIx(...)      — typed instruction builders,
+//                                           each wrapped with
+//                                           .sendTransaction() /
+//                                           .planTransaction() /
+//                                           .sendTransactions() /
+//                                           .planTransactions().
+// client.api.markets().getMarkets()       — typed REST clients
+
+// Local validator / surfpool — swap solanaRpc for solanaLocalRpc and
+// (optionally) tail the chain with airdropPayer so the signer is funded:
+const local = await createClient()
+  .use(payer(mySigner))
+  .use(solanaLocalRpc({
+    rpcUrl: "http://127.0.0.1:8899",
+    rpcSubscriptionsUrl: "ws://127.0.0.1:8900",
+  }))
+  .use(phoenixProgram())
+  .use(airdropPayer(lamports(100_000_000_000n)));
+```
+
+Available plugins: `phoenixProgram`, `phoenixApi`, `phoenixAuth`,
+`phoenixStreams`, `phoenixExchange`, `phoenixFlight`, `phoenixMargin`,
+`phoenixStores`. See [examples/07-kit-quickstart.ts](./examples/07-kit-quickstart.ts)
+for a runnable end-to-end composition.
+
+**Ordering rules:**
+- `payer(...)` must come before `solanaRpc(...)` / `solanaLocalRpc(...)` —
+  the RPC plugin requires `ClientWithPayer`.
+- `phoenixProgram()` must come *after* `solanaRpc(...)` / `solanaLocalRpc(...)` —
+  its type constraint requires `ClientWithTransactionPlanning &
+  ClientWithTransactionSending` so the fluent `.sendTransaction()` on each
+  builder has somewhere to dispatch.
+- `airdropPayer(...)` (if used) goes at the tail and returns an
+  `AsyncClient` — `await` the chain.
 
 ## Directory Structure
 
